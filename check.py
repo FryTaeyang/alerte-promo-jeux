@@ -1,5 +1,5 @@
 """Alerte Discord quand un jeu de wishlist.csv atteint son prix cible ou son plus bas historique (API gg.deals)."""
-import csv, json, os, sys, urllib.parse, urllib.request
+import csv, json, os, sys, urllib.error, urllib.parse, urllib.request
 
 API = "https://api.gg.deals/v1/prices/by-slug/"
 STATE = "state.json"
@@ -39,7 +39,10 @@ def eur(x):
 def fetch(slugs, key):
     q = urllib.parse.urlencode({"slugs": ",".join(slugs), "key": key, "region": "fr"})
     req = urllib.request.Request(f"{API}?{q}", headers={"User-Agent": "AlertePromoJeux/1.0"})
-    return json.load(urllib.request.urlopen(req, timeout=30))["data"]
+    try:
+        return json.load(urllib.request.urlopen(req, timeout=30))["data"]
+    except urllib.error.HTTPError as e:
+        sys.exit(f"API gg.deals : {e.code} {e.read().decode()[:300]}")  # ex. email du compte non confirmé
 
 
 def post(webhook, content):
