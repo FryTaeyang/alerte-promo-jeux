@@ -1,7 +1,7 @@
 name: Verifier les promos
 on:
   schedule:
-    - cron: "*/10 * * * *"  # GitHub peut retarder de quelques minutes
+    - cron: "*/15 * * * *"  # API gg.deals : 1000 jeux/heure max
   workflow_dispatch:
 permissions:
   contents: write
@@ -15,6 +15,7 @@ jobs:
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           GGDEALS_KEY: ${{ secrets.GGDEALS_KEY }}
+          GSHEET_ID: ${{ secrets.GSHEET_ID }}
       - run: |
           git config user.name "alerte-promo-bot"
           git config user.email "actions@users.noreply.github.com"

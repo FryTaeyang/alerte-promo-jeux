@@ -1,19 +1,26 @@
-"""Alerte Discord quand un jeu de wishlist.csv atteint son prix cible ou son plus bas historique (API gg.deals)."""
-import csv, json, os, sys, urllib.error, urllib.parse, urllib.request
+"""Alerte Discord quand un jeu du Google Sheet atteint son prix cible ou son plus bas historique (API gg.deals)."""
+import csv, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 API = "https://api.gg.deals/v1/prices/by-slug/"
 STATE = "state.json"
+SHEET = "https://docs.google.com/spreadsheets/d/{}/gviz/tq?tqx=out:csv&headers=1&sheet={}"
 AVATAR = "https://raw.githubusercontent.com/FryTaeyang/alerte-promo-jeux/main/avatar.png"
 
 
-def read_wishlist(path="wishlist.csv"):
+def sheet(tab):
+    url = SHEET.format(os.environ["GSHEET_ID"], urllib.parse.quote(tab))
+    return list(csv.reader(urllib.request.urlopen(url, timeout=30).read().decode().splitlines()))[1:]  # [1:] = sans l'en-tête
+
+
+def read_wishlist(souhaits, potes):
+    ids = {r[0].strip(): r[1].strip() for r in potes if len(r) > 1}
     rows = []
-    for r in csv.reader(open(encoding="utf-8", file=path), delimiter=";"):
-        if not r or r[0].strip().startswith("#"):
+    for r in souhaits:
+        jeu, cible, qui = (c.strip() for c in (r + ["", "", ""])[:3])
+        if not jeu:
             continue
-        jeu, cible, discord_id = (c.strip() for c in (r + ["", ""])[:3])
-        slug = jeu.rstrip("/").split("/")[-1]  # accepte un lien gg.deals ou juste le slug
-        rows.append({"slug": slug, "target": float(cible.replace(",", ".")) if cible else None, "user": discord_id})
+        slug = jeu.rstrip("/").split("/")[-1].split("?")[0]  # accepte un lien gg.deals ou juste le slug
+        rows.append({"slug": slug, "target": float(cible.replace(",", ".").replace("€", "")) if cible else None, "user": ids.get(qui, "")})
     return rows
 
 
@@ -54,10 +61,13 @@ def post(webhook, content):
 
 
 def main():
-    rows = read_wishlist()[:100]  # shortcut: l'API limite à 100 jeux par appel et 1000/heure, à revoir au-delà
-    if not rows:
-        return print("wishlist vide")
-    games = fetch(sorted({r["slug"] for r in rows}), os.environ["GGDEALS_KEY"])
+    rows = read_wishlist(sheet("Souhaits"), sheet("Potes"))
+    slugs = sorted({r["slug"] for r in rows})[:250]  # shortcut: API limitée à 1000 jeux/heure = 250 par passage toutes les 15 min
+    games = {}
+    for i in range(0, len(slugs), 100):  # API : 100 jeux par minute
+        if i:
+            time.sleep(61)
+        games.update(fetch(slugs[i:i + 100], os.environ["GGDEALS_KEY"]))
     state = json.load(open(STATE)) if os.path.exists(STATE) else {}
     for r in rows:
         game, k = games.get(r["slug"]), f"{r['slug']}|{r['user']}"
@@ -86,6 +96,8 @@ if __name__ == "__main__":
         assert check({"target": 6.0}, g("10.00", "5.99", "2.00", "1.00")) == (5.99, 1.0)  # cible atteinte
         assert check({"target": 5.0}, g(None, None, "2.00", None)) is None  # plus en vente
         assert eur(4.5) == "4,50 €"
+        w = read_wishlist([["https://gg.deals/game/stardew-valley/", "5,5", "Max"], ["hades", "", ""], ["", "", ""]], [["Max", "123"]])
+        assert w == [{"slug": "stardew-valley", "target": 5.5, "user": "123"}, {"slug": "hades", "target": None, "user": ""}], w
         print("ok")
     else:
         main()
