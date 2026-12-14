@@ -61,6 +61,7 @@ def main():
             print("introuvable sur gg.deals :", r["slug"])
             continue
         hit = check(r, game)
+        print(r["slug"], game["prices"], "-> alerte" if hit else "-> rien")
         if not hit:
             state.pop(k, None)  # repassé au-dessus : on pourra re-alerter à la prochaine baisse
         elif k not in state or hit[0] < state[k]:  # pas de doublon tant que le prix ne baisse pas encore
