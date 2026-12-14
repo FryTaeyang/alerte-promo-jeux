@@ -1,7 +1,5 @@
 name: Verifier les promos
 on:
-  schedule:
-    - cron: "*/30 * * * *"  # dépôt privé : 2000 min gratuites/mois. En public, passer à */10
   workflow_dispatch:
 permissions:
   contents: write
