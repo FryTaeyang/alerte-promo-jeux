@@ -3,6 +3,7 @@ import csv, json, os, sys, urllib.error, urllib.parse, urllib.request
 
 API = "https://api.gg.deals/v1/prices/by-slug/"
 STATE = "state.json"
+AVATAR = "https://raw.githubusercontent.com/FryTaeyang/alerte-promo-jeux/main/avatar.png"
 
 
 def read_wishlist(path="wishlist.csv"):
@@ -46,7 +47,7 @@ def fetch(slugs, key):
 
 
 def post(webhook, content):
-    body = json.dumps({"username": "Alerte Promo Jeux", "content": content, "allowed_mentions": {"parse": ["users"]}})
+    body = json.dumps({"username": "Triple P", "avatar_url": AVATAR, "content": content, "allowed_mentions": {"parse": ["users"]}})
     req = urllib.request.Request(webhook, body.encode(), method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": "AlertePromoJeux/1.0"})
     urllib.request.urlopen(req, timeout=30)
