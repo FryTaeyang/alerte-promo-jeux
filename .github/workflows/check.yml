@@ -1,5 +1,7 @@
 name: Verifier les promos
 on:
+  schedule:
+    - cron: "*/10 * * * *"  # GitHub peut retarder de quelques minutes
   workflow_dispatch:
 permissions:
   contents: write
@@ -12,8 +14,9 @@ jobs:
       - run: python3 check.py
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GGDEALS_KEY: ${{ secrets.GGDEALS_KEY }}
       - run: |
           git config user.name "alerte-promo-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add seen.json
-          git diff --cached --quiet || (git commit -m "maj deals vus" && git push)
+          git add state.json
+          git diff --cached --quiet || (git commit -m "maj alertes envoyees" && git push)

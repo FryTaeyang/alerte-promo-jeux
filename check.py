@@ -1,72 +1,86 @@
-"""Poste sur Discord les nouveaux jeux au plus bas historique de gg.deals."""
-import html, json, os, re, sys, urllib.request
+"""Alerte Discord quand un jeu de wishlist.csv atteint son prix cible ou son plus bas historique (API gg.deals)."""
+import csv, json, os, sys, urllib.parse, urllib.request
 
-URL = "https://gg.deals/fr/deals/historical-lows/?sort=date"
-SEEN = "seen.json"
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+API = "https://api.gg.deals/v1/prices/by-slug/"
+STATE = "state.json"
 
 
-def parse(page):
-    deals = []
-    for chunk in page.split("data-container-game-id=")[1:]:
-        f = lambda rx: (m := re.search(rx, chunk)) and html.unescape(m.group(1)).strip()
-        if not f(r'data-deal-id="(\d+)"'):
+def read_wishlist(path="wishlist.csv"):
+    rows = []
+    for r in csv.reader(open(encoding="utf-8", file=path), delimiter=";"):
+        if not r or r[0].strip().startswith("#"):
             continue
-        deals.append({
-            "id": f(r'data-deal-id="(\d+)"'),
-            "title": f(r'data-game-title="([^"]*)"'),
-            "shop": f(r'data-shop-name="([^"]*)"'),
-            "url": "https://gg.deals" + (f(r'href="(/game/[^"]+)"') or "/"),
-            "price": f(r"Current price: </span>([^<]+)<"),
-            "regular": f(r"Regular price: </span>([^<]+)<"),
-            "discount": f(r"Discount: </span>([^<]+)<"),
-        })
-    return deals
+        jeu, cible, discord_id = (c.strip() for c in (r + ["", ""])[:3])
+        slug = jeu.rstrip("/").split("/")[-1]  # accepte un lien gg.deals ou juste le slug
+        rows.append({"slug": slug, "target": float(cible.replace(",", ".")) if cible else None, "user": discord_id})
+    return rows
 
 
-def embed(d):
-    extra = f" ({d['discount']}, au lieu de {d['regular']})" if d["discount"] else ""
-    return {"title": f"{d['title']} : {d['price']}", "url": d["url"], "color": 0x2ECC71,
-            "description": f"Plus bas historique chez **{d['shop']}**{extra}"}
+def lowest(*prices):
+    vals = [float(p) for p in prices if p]
+    return min(vals) if vals else None
 
 
-def post(webhook, payload):
-    req = urllib.request.Request(webhook, json.dumps(payload).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", "User-Agent": "AlertePromoJeux (github actions, 1.0)"})
+def check(row, game):
+    """Renvoie (prix actuel, plus bas historique) si l'alerte doit sonner, sinon None."""
+    p = game["prices"]
+    now = lowest(p["currentRetail"], p["currentKeyshops"])
+    low = lowest(p["historicalRetail"], p["historicalKeyshops"])
+    if now is None:
+        return None
+    limit = row["target"] if row["target"] is not None else low
+    return (now, low) if limit is not None and now <= limit else None
+
+
+def eur(x):
+    return f"{x:.2f} €".replace(".", ",")
+
+
+def fetch(slugs, key):
+    q = urllib.parse.urlencode({"slugs": ",".join(slugs), "key": key, "region": "fr"})
+    req = urllib.request.Request(f"{API}?{q}", headers={"User-Agent": "AlertePromoJeux/1.0"})
+    return json.load(urllib.request.urlopen(req, timeout=30))["data"]
+
+
+def post(webhook, content):
+    body = json.dumps({"username": "Alerte Promo Jeux", "content": content, "allowed_mentions": {"parse": ["users"]}})
+    req = urllib.request.Request(webhook, body.encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "AlertePromoJeux/1.0"})
     urllib.request.urlopen(req, timeout=30)
 
 
 def main():
-    req = urllib.request.Request(URL, headers={"User-Agent": UA, "Accept-Language": "fr-FR,fr;q=0.9"})
-    page = urllib.request.urlopen(req, timeout=30).read().decode()
-    deals = parse(page)
-    if not deals:
-        sys.exit("Aucun deal trouvé : page bloquée (Cloudflare) ou format changé.")
-
-    first_run = not os.path.exists(SEEN)
-    seen = [] if first_run else json.load(open(SEEN))
-    # Une même offre qui baisse encore repasse : la clé inclut le prix.
-    new = [d for d in deals if f"{d['id']}:{d['price']}" not in seen]
-    if first_run:
-        new = new[:5]  # premier lancement : juste un aperçu, pas 50 messages
-
-    webhook = os.environ["DISCORD_WEBHOOK"]
-    for i in range(0, len(new), 10):  # Discord : 10 embeds max par message
-        post(webhook, {"username": "Alerte Promo Jeux", "embeds": [embed(d) for d in new[i:i + 10]]})
-
-    seen = [f"{d['id']}:{d['price']}" for d in deals] + seen
-    json.dump(list(dict.fromkeys(seen))[:1000], open(SEEN, "w"), indent=0)
-    print(f"{len(deals)} deals lus, {len(new)} postés")
+    rows = read_wishlist()[:100]  # shortcut: l'API limite à 100 jeux par appel et 1000/heure, à revoir au-delà
+    if not rows:
+        return print("wishlist vide")
+    games = fetch(sorted({r["slug"] for r in rows}), os.environ["GGDEALS_KEY"])
+    state = json.load(open(STATE)) if os.path.exists(STATE) else {}
+    for r in rows:
+        game, k = games.get(r["slug"]), f"{r['slug']}|{r['user']}"
+        if not game:
+            print("introuvable sur gg.deals :", r["slug"])
+            continue
+        hit = check(r, game)
+        if not hit:
+            state.pop(k, None)  # repassé au-dessus : on pourra re-alerter à la prochaine baisse
+        elif k not in state or hit[0] < state[k]:  # pas de doublon tant que le prix ne baisse pas encore
+            now, low = hit
+            why = f"prix cible {eur(r['target'])}" if r["target"] is not None else "plus bas historique"
+            mention = f"<@{r['user']}> " if r["user"] else ""
+            post(os.environ["DISCORD_WEBHOOK"],
+                 f"{mention}🔥 **{game['title']}** est à **{eur(now)}** ({why} atteint, record : {eur(low) if low else '?'})\n{game['url']}")
+            state[k] = now
+    json.dump(state, open(STATE, "w"), indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
-        sample = ('<div data-container-game-id="1" data-game-title="Stardew &amp; Co" data-shop-name="K4G.com" '
-                  'data-deal-id="42"><a href="/game/stardew/">x</a><span class="sr-only">Regular price: </span>13,99€<'
-                  '<span class="sr-only">Discount: </span>-65%<<span class="sr-only">Current price: </span>~4,82€</span></div>')
-        d = parse(sample)[0]
-        assert d == {"id": "42", "title": "Stardew & Co", "shop": "K4G.com", "url": "https://gg.deals/game/stardew/",
-                     "price": "~4,82€", "regular": "13,99€", "discount": "-65%"}, d
+        g = lambda cr, ck, hr, hk: {"prices": {"currentRetail": cr, "currentKeyshops": ck, "historicalRetail": hr, "historicalKeyshops": hk}}
+        assert check({"target": None}, g("10.00", "4.50", "9.00", "4.50")) == (4.5, 4.5)  # au plus bas
+        assert check({"target": None}, g("10.00", "5.00", "9.00", "4.50")) is None
+        assert check({"target": 6.0}, g("10.00", "5.99", "2.00", "1.00")) == (5.99, 1.0)  # cible atteinte
+        assert check({"target": 5.0}, g(None, None, "2.00", None)) is None  # plus en vente
+        assert eur(4.5) == "4,50 €"
         print("ok")
     else:
         main()
