@@ -12,7 +12,7 @@ jobs:
       - run: |
           python3 - <<'PY'
           import json, os, urllib.request
-          body = {"username": "Triple P", "content": os.environ["MSG"], "allowed_mentions": {"parse": ["users"]},
+          body = {"username": "Mikail le chouppeur", "content": os.environ["MSG"], "allowed_mentions": {"parse": ["users"]},
                   "avatar_url": "https://raw.githubusercontent.com/FryTaeyang/alerte-promo-jeux/main/avatar.png"}
           urllib.request.urlopen(urllib.request.Request(os.environ["DISCORD_WEBHOOK"], json.dumps(body).encode(),
               headers={"Content-Type": "application/json", "User-Agent": "AlertePromoJeux/1.0"}), timeout=30)

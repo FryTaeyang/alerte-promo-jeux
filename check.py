@@ -54,7 +54,7 @@ def fetch(slugs, key):
 
 
 def post(webhook, content):
-    body = json.dumps({"username": "Triple P", "avatar_url": AVATAR, "content": content, "allowed_mentions": {"parse": ["users"]}})
+    body = json.dumps({"username": "Mikail le chouppeur", "avatar_url": AVATAR, "content": content, "allowed_mentions": {"parse": ["users"]}})
     req = urllib.request.Request(webhook, body.encode(), method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": "AlertePromoJeux/1.0"})
     urllib.request.urlopen(req, timeout=30)
